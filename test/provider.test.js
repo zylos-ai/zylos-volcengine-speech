@@ -51,6 +51,7 @@ async function fixture(t, { tts, stt } = {}) {
     await Promise.all([new Promise(resolve => provider.close(resolve)), new Promise(resolve => upstream.close(resolve))]);
   });
   return {
+    info: () => fetch('http://127.0.0.1:' + target + '/v1/info'),
     tts: (body, signal) => fetch('http://127.0.0.1:' + target + '/v1/tts/synthesize', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
     }),
@@ -298,11 +299,22 @@ test('missing STT close acknowledgment terminates with error', { timeout: 8000 }
   assert.equal(events.at(-1).code, 'provider_error');
 });
 
+// Covers discovery compatibility with Core's current minimum-format validation.
+// Run when provider metadata or batch format declarations change.
+test('provider info advertises all five formats required by Core', { timeout: 3000 }, async t => {
+  const mock = await fixture(t);
+  const response = await mock.info();
+  assert.equal(response.status, 200);
+  const info = await response.json();
+  assert.deepEqual(info.stt.input_formats, ['audio/wav', 'audio/ogg', 'audio/webm', 'audio/mp4', 'audio/mpeg']);
+});
+
 test('batch rejects unsupported formats and overlong WAV before upstream', { timeout: 3000 }, async t => {
   const mock = await fixture(t, { stt() { assert.fail('unexpected vendor request'); } });
   for (const format of ['audio/webm', 'audio/mp4']) {
     const response = await mock.batch(pcm, format);
     assert.equal(response.status, 415);
+    assert.equal((await response.json()).error.code, 'unsupported_format');
   }
   const bytes = Buffer.alloc(101 * 32000);
   const response = await mock.batch(Buffer.concat([wavHeader(bytes.length, 16000), bytes]));

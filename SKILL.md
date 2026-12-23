@@ -53,7 +53,10 @@ in the Volcengine console. Configuration changes require a service restart.
 For authentication errors, check project credentials and enabled services.
 For quota errors, check the project quota.
 
-Batch STT supports PCM WAV, Ogg/Opus and MP3. WebM and MP4 return 415.
+Batch STT supports PCM WAV, Ogg/Opus and MP3. Current Core validation requires
+WebM and MP4 in provider discovery. Requests for either return 415
+(`unsupported_format`). The declaration will be narrowed when Core supports
+partial STT format declarations.
 Realtime recognition uses 16 kHz mono PCM. With server VAD, explicit commit
 produces an unsupported-option warning. End finalizes the remaining audio.
 Volcengine can close sessions after a prolonged gap in audio input. Close

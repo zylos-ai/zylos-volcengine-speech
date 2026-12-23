@@ -16,7 +16,8 @@ export function createProvider(input, {
   const info = {
     protocol: 1,
     stt: { batch: true, stream: true, interim: true, endpointing: 'provider',
-      input_formats: [...MIME_FORMATS.keys()], languages: ['zh', 'en'], max_seconds: MAX_SECONDS,
+      // Core currently requires all five STT formats. WebM and MP4 requests return 415 until partial declarations are supported.
+      input_formats: ['audio/wav', 'audio/ogg', 'audio/webm', 'audio/mp4', 'audio/mpeg'], languages: ['zh', 'en'], max_seconds: MAX_SECONDS,
       timestamps: false, stream_input: { encoding: 'pcm_s16le', rates: [16000] } },
     tts: { batch: true, stream_output: true, output_formats: ['wav', 'mp3'],
       voices: [{ id: config.tts_voice, languages: [] }], max_chars: MAX_CHARS, instructions: false },
