@@ -196,6 +196,48 @@ test('batch recognition concatenates all finalized segments after the close ackn
   assert.equal((await response.json()).text, 'hello world');
 });
 
+test('recognition fails when the close acknowledgment arrives before transcription is complete', { timeout: 3000 }, async t => {
+  await t.test('batch recognition has a segment without a final result', async t => {
+    const mock = await fixture(t, { stt(socket, message) {
+      if (message.type === 'session.create') {
+        event(socket, 'session.created', { session: { id: 'batch' } });
+      } else if (message.type === 'session.close') {
+        committed(socket, 'a');
+        committed(socket, 'b', 'a');
+        final(socket, 'a', 'first segment');
+        event(socket, 'session.closed');
+      }
+    } });
+    const response = await mock.batch(Buffer.concat([wavHeader(pcm.length, 16000), pcm]));
+    assert.equal(response.status, 502);
+    const body = await response.json();
+    assert.equal(body.error.code, 'provider_error');
+    assert.equal(Object.hasOwn(body, 'text'), false);
+  });
+
+  await t.test('realtime recognition has an unacknowledged commit', async t => {
+    const upstreamEvents = [];
+    const mock = await fixture(t, { stt(socket, message) {
+      upstreamEvents.push(message.type);
+      if (message.type === 'session.create') {
+        event(socket, 'session.created', { session: { id: 'realtime' } });
+      } else if (message.type === 'session.close') {
+        event(socket, 'session.closed');
+      }
+    } });
+    const { socket, events, closed } = await mock.stream();
+    start(socket);
+    await ready(socket);
+    socket.send(pcm);
+    event(socket, 'commit');
+    event(socket, 'end');
+    await closed;
+    assert.deepEqual(upstreamEvents, ['session.create', 'input_audio_buffer.append', 'input_audio_buffer.commit', 'session.close']);
+    assert.deepEqual(events.map(item => item.type), ['ready', 'error']);
+    assert.equal(events.at(-1).code, 'provider_error');
+  });
+});
+
 // Covers the batch deadline independently of the realtime close timer.
 // Run when session close or request deadlines change.
 test('batch recognition accepts a final after the realtime close window', { timeout: 10000 }, async t => {
