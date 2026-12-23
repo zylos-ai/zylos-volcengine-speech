@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createProvider } from '../src/provider.js';
 import { wavHeader } from '../src/audio.js';
+import { mp3Frame, oggOpusPage } from './helpers/audio-fixtures.js';
 
 const config = { api_key: 'fixture-key', tts_voice: 'fixture-voice', tts_resource_id: 'seed-icl-2.0' };
 const partial = 'conversation.item.input_audio_transcription.partial';
@@ -193,6 +194,51 @@ test('batch recognition concatenates all finalized segments after the close ackn
   assert.equal(bytes, audio.length);
   assert.equal((await response.json()).text, 'hello world');
 });
+
+// Covers the batch deadline independently of the realtime close timer.
+// Run when session close or request deadlines change.
+test('batch recognition accepts a final after the realtime close window', { timeout: 10000 }, async t => {
+  const mock = await fixture(t, { stt(socket, message) {
+    if (message.type === 'session.create') {
+      event(socket, 'session.created', { session: { id: 'slow-batch' } });
+    } else if (message.type === 'session.close') {
+      const timer = setTimeout(() => {
+        committed(socket, 'tail');
+        final(socket, 'tail', 'late result');
+        event(socket, 'session.closed');
+      }, 6000);
+      socket.once('close', () => clearTimeout(timer));
+    }
+  } });
+  const audio = Buffer.concat([wavHeader(pcm.length, 16000), pcm]);
+  const response = await mock.batch(audio);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).text, 'late result');
+});
+
+// Covers the sample-rate metadata sent to the vendor for compressed input.
+// Run when batch framing or session.create changes.
+for (const [mime, type, rate, audio] of [
+  ['audio/mpeg', 'mp3', 44100, mp3Frame(44100)],
+  ['audio/ogg', 'ogg', 48000, oggOpusPage()],
+]) {
+  test(`batch recognition declares the ${type} sample rate`, { timeout: 3000 }, async t => {
+    let format;
+    const mock = await fixture(t, { stt(socket, message) {
+      if (message.type === 'session.create') {
+        format = message.session.audio.input.format;
+        event(socket, 'session.created', { session: { id: 'compressed' } });
+      } else if (message.type === 'session.close') {
+        committed(socket, 'segment');
+        final(socket, 'segment', 'recognized');
+        event(socket, 'session.closed');
+      }
+    } });
+    const response = await mock.batch(audio, mime);
+    assert.equal(response.status, 200);
+    assert.deepEqual(format, { type, rate });
+  });
+}
 
 test('incomplete synthesis fails and downstream cancellation closes the vendor request', { timeout: 3000 }, async t => {
   let cancel;

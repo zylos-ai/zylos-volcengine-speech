@@ -68,14 +68,29 @@ function* oggPackets(audio) {
 const MPEG1_LAYER3 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 const MPEG2_LAYER3 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
 
-function* mp3Packets(audio) {
-  let offset = 0;
-  if (audio.toString('ascii', 0, 3) === 'ID3') {
-    if (audio.length < 10 || audio.subarray(6, 10).some(byte => byte > 127)) throw invalidAudio();
-    const size = audio.subarray(6, 10).reduce((total, byte) => total * 128 + byte, 0);
-    offset = 10 + size + (audio[5] & 16 ? 10 : 0);
-    if (offset >= audio.length) throw invalidAudio();
-  }
+function mp3Start(audio) {
+  if (audio.toString('ascii', 0, 3) !== 'ID3') return 0;
+  if (audio.length < 10 || audio.subarray(6, 10).some(byte => byte > 127)) throw invalidAudio();
+  const size = audio.subarray(6, 10).reduce((total, byte) => total * 128 + byte, 0);
+  return 10 + size + (audio[5] & 16 ? 10 : 0);
+}
+
+function mp3Frame(audio, offset) {
+  if (offset + 4 > audio.length) throw invalidAudio();
+  const header = audio.readUInt32BE(offset);
+  const version = (header >>> 19) & 3;
+  const layer = (header >>> 17) & 3;
+  const rateIndex = (header >>> 10) & 3;
+  const bitrate = (version === 3 ? MPEG1_LAYER3 : MPEG2_LAYER3)[(header >>> 12) & 15];
+  if ((header >>> 21) !== 0x7ff || version === 1 || layer !== 1 || rateIndex === 3 || !bitrate) throw invalidAudio();
+  const rate = [44100, 48000, 32000][rateIndex] / (version === 3 ? 1 : version === 2 ? 2 : 4);
+  const samples = version === 3 ? 1152 : 576;
+  const size = Math.floor(samples / 8 * bitrate * 1000 / rate) + ((header >>> 9) & 1);
+  if (offset + size > audio.length) throw invalidAudio();
+  return { rate, samples, size };
+}
+
+function* mp3Packets(audio, offset, rate) {
   let start = 0;
   let milliseconds = 0;
   while (offset < audio.length) {
@@ -83,17 +98,9 @@ function* mp3Packets(audio) {
       offset = audio.length;
       break;
     }
-    if (offset + 4 > audio.length) throw invalidAudio();
-    const header = audio.readUInt32BE(offset);
-    const version = (header >>> 19) & 3;
-    const layer = (header >>> 17) & 3;
-    const rateIndex = (header >>> 10) & 3;
-    const bitrate = (version === 3 ? MPEG1_LAYER3 : MPEG2_LAYER3)[(header >>> 12) & 15];
-    if ((header >>> 21) !== 0x7ff || version === 1 || layer !== 1 || rateIndex === 3 || !bitrate) throw invalidAudio();
-    const rate = [44100, 48000, 32000][rateIndex] / (version === 3 ? 1 : version === 2 ? 2 : 4);
-    const samples = version === 3 ? 1152 : 576;
-    const size = Math.floor(samples / 8 * bitrate * 1000 / rate) + ((header >>> 9) & 1);
-    if (offset + size > audio.length) throw invalidAudio();
+    const frame = mp3Frame(audio, offset);
+    if (frame.rate !== rate) throw invalidAudio();
+    const { size, samples } = frame;
     offset += size;
     milliseconds += samples * 1000 / rate;
     if (milliseconds >= 100) {
@@ -107,5 +114,8 @@ function* mp3Packets(audio) {
 
 export function batchPackets(audio, format) {
   if (format === 'wav') return wavPackets(audio);
-  return { rate: 16000, packets: format === 'ogg' ? oggPackets(audio) : mp3Packets(audio) };
+  if (format === 'ogg') return { rate: 48000, packets: oggPackets(audio) };
+  const offset = mp3Start(audio);
+  const { rate } = mp3Frame(audio, offset);
+  return { rate, packets: mp3Packets(audio, offset, rate) };
 }

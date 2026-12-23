@@ -178,7 +178,7 @@ class Session {
     if (this.phase !== 'audio') throw new ProviderError('provider_error');
     this.phase = 'ending';
     this.send('session.close');
-    this.timer = setTimeout(this.abort, END_MS);
+    if (!this.batch) this.timer = setTimeout(this.abort, END_MS);
   }
 
   handle(event) {
