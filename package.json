@@ -1,0 +1,32 @@
+{
+  "name": "zylos-volcengine-speech",
+  "version": "0.1.0",
+  "description": "Volcengine speech provider",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "homepage": "https://github.com/zylos-ai/zylos-volcengine-speech#readme",
+  "bugs": {
+    "url": "https://github.com/zylos-ai/zylos-volcengine-speech/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zylos-ai/zylos-volcengine-speech.git"
+  },
+  "keywords": [
+    "zylos",
+    "volcengine-speech",
+    "agent"
+  ],
+  "author": "Zylos AI",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
+  }
+}
